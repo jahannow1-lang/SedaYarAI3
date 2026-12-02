@@ -1,0 +1,60 @@
+name: Build SedaYar AI APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.9'
+
+      - name: Install Android SDK 35
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Find project root (works with zip or plain files)
+        id: root
+        run: |
+          # If a source zip is in the repo, extract it
+          ZIP=$(ls *.zip 2>/dev/null | head -1 || true)
+          if [ -n "$ZIP" ]; then
+            rm -rf source && mkdir source && unzip -q "$ZIP" -d source
+            SEARCH=source
+          else
+            SEARCH=.
+          fi
+          SETTINGS=$(find "$SEARCH" -name settings.gradle.kts -not -path '*/node_modules/*' | head -1)
+          if [ -z "$SETTINGS" ]; then
+            echo "settings.gradle.kts not found. Repo contents:"; find . -maxdepth 3 -not -path './.git/*' | sort
+            exit 1
+          fi
+          DIR=$(dirname "$SETTINGS")
+          echo "Project root: $DIR"
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Build APK
+        working-directory: ${{ steps.root.outputs.dir }}
+        run: gradle clean assembleDebug --stacktrace --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SedaYarAI-APK
+          path: ${{ steps.root.outputs.dir }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
